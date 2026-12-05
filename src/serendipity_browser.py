@@ -52,7 +52,9 @@ def extract_content_from_html(html: str) -> str:
     content = markdownify.markdownify(
         html,
         heading_style=markdownify.ATX,
-        strip=['script', 'style', 'nav', 'footer', 'noscript', 'iframe']
+        # markdownify already drops <script> and <style> contents. Listing them in strip
+        # would remove only their tags and keep their contents, e.g. megabytes of inline CSS.
+        strip=['nav', 'footer', 'noscript', 'iframe']
     )
     return content
 
