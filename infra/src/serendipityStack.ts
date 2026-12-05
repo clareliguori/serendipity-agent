@@ -48,6 +48,12 @@ export class SerendipityStack extends Stack {
     const emailIdentity = new ses.EmailIdentity(this, "EmailIdentity", {
       identity: ses.Identity.email(config.emailAddress),
     });
+    // Verifying the address's domain with Easy DKIM makes SES sign as the domain, so mail
+    // providers can confirm the domain sent it. Publish the DkimRecord outputs in its DNS.
+    const emailDomain = config.emailAddress.split("@")[1];
+    const domainIdentity = new ses.EmailIdentity(this, "DomainIdentity", {
+      identity: ses.Identity.domain(emailDomain),
+    });
 
     const logGroup = new logs.LogGroup(this, "Logs", {
       retention: logs.RetentionDays.ONE_MONTH,
@@ -104,6 +110,7 @@ export class SerendipityStack extends Stack {
         }),
       );
       emailIdentity.grantSendEmail(taskRole);
+      domainIdentity.grantSendEmail(taskRole);
 
       const [hour, minute] = report.schedule.time.split(":");
       new scheduler.Schedule(this, `${report.name}Schedule`, {
@@ -135,5 +142,11 @@ export class SerendipityStack extends Stack {
     });
     new CfnOutput(this, "BraveApiKeySecretArn", { value: braveApiKey.secretArn });
     new CfnOutput(this, "LogGroupName", { value: logGroup.logGroupName });
+    domainIdentity.dkimRecords.forEach((record, i) => {
+      new CfnOutput(this, `DkimRecord${i + 1}`, {
+        description: `CNAME record to add to the DNS for ${emailDomain}`,
+        value: `${record.name} CNAME ${record.value}`,
+      });
+    });
   }
 }

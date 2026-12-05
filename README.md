@@ -188,7 +188,8 @@ In `config.json`, `parametersPrefix` is the S3 key prefix of the folder that hol
 After the first deploy:
 
 1. Click the verification link SES emails to `emailAddress`. Until then, sends fail. An SES account in sandbox mode can still send to its own verified address.
-2. Store the Brave API key in the secret named by the `BraveApiKeySecretArn` stack output:
+2. Add the three CNAME records from the `DkimRecord1` to `DkimRecord3` stack outputs to the DNS for your email address's domain. SES then signs the emails with DKIM as your domain. Without them, Gmail warns that a message sent from your own address may be impersonating you. Adding a DMARC record (`TXT _dmarc` with `v=DMARC1; p=none;`) is also recommended.
+3. Store the Brave API key in the secret named by the `BraveApiKeySecretArn` stack output:
 
    ```bash
    aws --profile personal secretsmanager put-secret-value \

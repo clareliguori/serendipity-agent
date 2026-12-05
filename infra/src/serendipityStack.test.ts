@@ -87,6 +87,11 @@ describe("SerendipityStack", () => {
     });
   });
 
+  test("verifies the email address's domain with Easy DKIM", () => {
+    template.hasResourceProperties("AWS::SES::EmailIdentity", { EmailIdentity: "example.com" });
+    template.hasOutput("DkimRecord1", {});
+  });
+
   test("allows no inbound traffic to the tasks", () => {
     template.hasResourceProperties("AWS::EC2::SecurityGroup", {
       SecurityGroupIngress: Match.absent(),
