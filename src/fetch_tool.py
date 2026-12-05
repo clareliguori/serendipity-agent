@@ -3,10 +3,32 @@ Simple fetch tool wrapping strands_tools.http_request.
 """
 
 from strands import tool
+import strands_tools.http_request as _http_request_module
 from strands_tools.http_request import http_request
 from typing import Dict, Any
 import markdownify
 import readabilipy.simple_json
+
+# http_request calls requests without a timeout, so a server that accepts the
+# connection but never responds hangs the whole agent run. Give every session
+# it creates a default (connect, read) timeout in seconds.
+FETCH_TIMEOUT = (10, 30)
+_original_create_session = _http_request_module.create_session
+
+
+def _create_session_with_timeout(config):
+    session = _original_create_session(config)
+    original_request = session.request
+
+    def request_with_timeout(*args, **kwargs):
+        kwargs.setdefault("timeout", FETCH_TIMEOUT)
+        return original_request(*args, **kwargs)
+
+    session.request = request_with_timeout
+    return session
+
+
+_http_request_module.create_session = _create_session_with_timeout
 
 
 def extract_content_from_html(html: str) -> str:

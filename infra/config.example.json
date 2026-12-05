@@ -1,0 +1,15 @@
+{
+  "account": "111122223333",
+  "region": "us-west-2",
+  "vaultBucket": "amzn-s3-demo-bucket",
+  "parametersPrefix": "obsidian/personal/Serendipity/",
+  "emailAddress": "jane@example.com",
+  "timezone": "America/Los_Angeles",
+  "reports": [
+    {
+      "name": "Hobbies",
+      "parametersFile": "Hobbies interests.md",
+      "schedule": { "dayOfWeek": "THU", "time": "06:00", "everyWeeks": 2, "startDate": "2026-12-10" }
+    }
+  ]
+}

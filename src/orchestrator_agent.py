@@ -18,7 +18,8 @@ def main(parameters_file_arg=None, results_file_arg=None):
     # Create boto3 session with profile and region
     boto_session = boto3.Session(
         region_name="us-west-2",
-        profile_name="personal"
+        # An empty SERENDIPITY_AWS_PROFILE uses the default credential chain (e.g. an ECS task role)
+        profile_name=os.getenv("SERENDIPITY_AWS_PROFILE", "personal") or None
     )
 
     parameters_file = parameters_file_arg or os.getenv("PARAMETERS_FILE")

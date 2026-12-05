@@ -113,9 +113,16 @@ Write discovered events, add new URLs to queue, and update completion status.
 - You MUST NOT modify the events_file if no events were discovered
 - You MUST add any discovered pagination or event detail URLs to the "Pending URLs" section of the queue_file WITHOUT fetching them
 - You MUST NOT fetch discovered URLs - only add them to the queue for future processing
+- You MUST add discovered URLs with the annotation `(source: discovered, from: CURRENT_URL)` so problems with them can be traced back to the page they came from
 - You MUST move the processed URL from "Processing URLs" to "Completed URLs"
-- You MUST include error information with the URL if fetch errors occurred (format: `- [x] URL_HERE (error: error_description)`)
-- If you used browser_fetch because JavaScript was required, you MUST mark it as (format: `- [x] URL_HERE (status: completed, browser_required)`)
-- Otherwise you MUST include success status (format: `- [x] URL_HERE (status: completed)`)
+- You MUST keep the URL's original `(source: ...)` annotation when moving it to "Completed URLs" because the final report uses it to tell the user which of their configured websites need attention
+- If the URL could not be used, you MUST record exactly one problem with the URL (format: `- [x] URL_HERE (source: ...) (problem: PROBLEM_TYPE - short description)`), where PROBLEM_TYPE is one of:
+  - `fetch_failed`: the request failed (HTTP 4xx/5xx status, timeout, DNS or connection error). Include the status code or error
+  - `blocked`: the page loaded but is a bot blocker, CAPTCHA, "access denied", "verify you are human", or similar challenge page instead of the real content
+  - `not_events_page`: the page loaded but is not an events, classes, or calendar listing, for example it redirected to a home page, says the page has moved, or shows unrelated content
+  - `no_event_details`: the page is an events listing but the event titles or dates could not be extracted, even after using browser_fetch
+- A page that is a working events listing but has no events matching the interests or date range is NOT a problem, so you MUST mark it as completed
+- If you used browser_fetch because JavaScript was required, you MUST mark it as (format: `- [x] URL_HERE (source: ...) (status: completed, browser_required)`)
+- Otherwise you MUST include success status (format: `- [x] URL_HERE (source: ...) (status: completed)`)
 - You MUST use filesystem tools to edit files
 - You MUST return only a simple summary count, not full event details

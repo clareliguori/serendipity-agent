@@ -1,0 +1,7 @@
+node_modules/
+dist/
+cdk.out/
+coverage/
+# Account-specific details; this repo is open source
+config.json
+cdk.context.json

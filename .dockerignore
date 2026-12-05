@@ -1,0 +1,8 @@
+# Only the files the Dockerfile copies are needed. Never ship local secrets or personal parameters.
+*
+!requirements-lock.txt
+!serendipity_agent.py
+!src/
+!agent_scripts/
+!cloud/
+**/__pycache__

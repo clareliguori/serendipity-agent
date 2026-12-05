@@ -110,6 +110,8 @@ PARAMETERS_FILE=./serendipity-parameters.md
 OUTPUT_DIRECTORY=./results
 ```
 
+**Note:** The agent uses the `personal` AWS CLI profile by default. Set `SERENDIPITY_AWS_PROFILE` to use another profile, or to an empty string to use the default credential chain.
+
 **Note:** If running in Docker, WSL, or other environments that require `--no-sandbox`, uncomment this line in `.env`:
 ```bash
 PLAYWRIGHT_CHROMIUM_ARGS=--no-sandbox
@@ -155,6 +157,62 @@ python serendipity_agent.py my-custom-parameters.md
 python serendipity_agent.py my-custom-parameters.md results/my-results.md
 ```
 
+## Running on a schedule in AWS
+
+The `infra/` directory has a CDK app that runs each report on its own schedule as an ECS Fargate task and emails the results through Amazon SES.
+
+- EventBridge Scheduler starts one Fargate task per report. Cron can't express "every N weeks", so the schedule fires weekly and the container exits early on off weeks.
+- The container (`Dockerfile`, entrypoint `cloud/run_report.py`) downloads the report's parameters file from S3, runs the agent with a local headless Chromium, and emails the report as HTML with the markdown report and URL queue attached. If the run fails or exceeds 90 minutes, it sends a failure email instead.
+- The Brave API key is stored in Secrets Manager and injected into the container as `BRAVE_API_KEY`.
+- Tasks run in the default VPC's public subnets with a public IP and a security group with no inbound rules, which avoids the cost of a NAT gateway.
+- Each report's task role can read only that report's parameters file, invoke the Claude Haiku 4.5 model, and send email from the configured SES identity.
+
+Each report ends with a "URL Problems" section listing URLs that failed to load, were blocked by a bot check, didn't look like an events page, or had no extractable event details, so you know which websites in your parameters file need updating.
+
+### Deploy
+
+Account details (account ID, bucket, email address) live in `infra/config.json`, which is gitignored. Start from the example:
+
+```bash
+cd infra
+cp config.example.json config.json   # then edit
+npm install
+AWS_PROFILE=personal npx cdk bootstrap   # once per account/region
+AWS_PROFILE=personal npx cdk deploy
+```
+
+In `config.json`, `parametersPrefix` is the S3 key prefix of the folder that holds the parameters files. Each report's `schedule.startDate` must fall on its `dayOfWeek`. Stagger report times so that concurrent runs don't hit Brave Search API rate limits.
+
+After the first deploy:
+
+1. Click the verification link SES emails to `emailAddress`. Until then, sends fail. An SES account in sandbox mode can still send to its own verified address.
+2. Store the Brave API key in the secret named by the `BraveApiKeySecretArn` stack output:
+
+   ```bash
+   aws --profile personal secretsmanager put-secret-value \
+     --secret-id <BraveApiKeySecretArn> --secret-string "$BRAVE_API_KEY"
+   ```
+
+### Run a report now
+
+Set `FORCE_RUN=true` to skip the every-N-weeks check. Use the `ClusterName`, `SubnetIds`, and `SecurityGroupId` stack outputs:
+
+```bash
+aws --profile personal ecs run-task \
+  --cluster <ClusterName> --task-definition serendipity-BI --launch-type FARGATE \
+  --network-configuration 'awsvpcConfiguration={subnets=[<SubnetIds>],securityGroups=[<SecurityGroupId>],assignPublicIp=ENABLED}' \
+  --overrides '{"containerOverrides":[{"name":"agent","environment":[{"name":"FORCE_RUN","value":"true"}]}]}'
+```
+
+Logs are in the CloudWatch log group named by the `LogGroupName` stack output, with one stream prefix per report.
+
+### Test the infrastructure
+
+```bash
+cd infra
+npm run lint && npm run build && npm test
+```
+
 ## File Structure
 
 - `serendipity_agent.py` - Main entry point
@@ -163,6 +221,9 @@ python serendipity_agent.py my-custom-parameters.md results/my-results.md
 - `agent_scripts/serendipity-main.script.md` - Main orchestrator script
 - `agent_scripts/local-search.script.md` - Local search sub-agent script
 - `agent_scripts/url-processor.script.md` - URL processor sub-agent script
+- `cloud/run_report.py` - Container entrypoint for scheduled runs in AWS
+- `Dockerfile` - Container image for scheduled runs in AWS
+- `infra/` - CDK app that deploys the scheduled runs
 
 ## Output
 

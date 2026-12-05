@@ -77,6 +77,11 @@ Read extracted events and create the final formatted report.
 - You MUST create ONLY the results file using the provided results_file parameter if specified, otherwise use "serendipity-results-yyyy-mm-dd.md" format with current date
 - You MUST organize events chronologically by date
 - You MUST include summary statistics by interest category
+- You MUST read the queue_file and include a "URL Problems" section at the end of the report listing every URL in "Completed URLs" marked with `problem:`, so the user can fix their parameters file when a website changes its URL or blocks the agent
+- In the "URL Problems" section, you MUST list URLs with `source: provided_website` first under "Websites from parameters", then URLs with `source: discovered` under "Pages linked from those websites" (including the page they came from), then URLs with `source: brave_search` under "Search results"
+- For each problem URL, you MUST include the URL, the problem type, and the description from the queue_file
+- You MUST also list any URL still in "Pending URLs" or "Processing URLs" as a problem of type `not_processed`
+- If no URLs have problems, you MUST still include the section with the text "All URLs were processed successfully."
 - You MUST NOT create any additional files beyond the single results file
 
 **Expected Report Format:**
@@ -109,4 +114,16 @@ Organizer: Culinary Arts Institute
 Location: Culinary School
 Description: Hands-on pasta making class...
 Source: https://culinaryarts.edu/classes
+
+## URL Problems
+
+### Websites from parameters
+- https://seattlephoto.com/calendar - blocked: CAPTCHA page instead of the calendar
+- https://communitycenter.org/events - not_events_page: redirected to the home page
+
+### Pages linked from those websites
+- https://culinaryarts.edu/classes?page=2 (from https://culinaryarts.edu/classes) - fetch_failed: HTTP 404
+
+### Search results
+- https://events.example.com/seattle-hiking - fetch_failed: timeout
 ```
