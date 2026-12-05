@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Container entrypoint for running one serendipity report in AWS.
 
@@ -22,7 +21,6 @@ import sys
 import threading
 import traceback
 from datetime import date, datetime
-from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from html import escape
@@ -31,6 +29,7 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 from markdown_it import MarkdownIt
 
 WORK_DIR = Path(os.getenv("WORK_DIRECTORY", "/tmp/serendipity"))
@@ -79,22 +78,15 @@ def markdown_to_html(markdown_text: str) -> str:
     )
 
 
-def send_email(subject: str, text: str, html: str, attachments: list[Path]) -> None:
-    msg = MIMEMultipart("mixed")
+def send_email(subject: str, text: str, html: str) -> None:
+    # No attachments: they make the emails look like spam
+    msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
     msg["From"] = require_env("EMAIL_FROM")
     msg["To"] = require_env("EMAIL_TO")
 
-    body = MIMEMultipart("alternative")
-    body.attach(MIMEText(text, "plain", "utf-8"))
-    body.attach(MIMEText(html, "html", "utf-8"))
-    msg.attach(body)
-
-    for path in attachments:
-        if path.exists():
-            part = MIMEApplication(path.read_bytes(), Name=path.name)
-            part["Content-Disposition"] = f'attachment; filename="{path.name}"'
-            msg.attach(part)
+    msg.attach(MIMEText(text, "plain", "utf-8"))
+    msg.attach(MIMEText(html, "html", "utf-8"))
 
     boto3.client("sesv2").send_email(
         FromEmailAddress=msg["From"],
@@ -104,16 +96,18 @@ def send_email(subject: str, text: str, html: str, attachments: list[Path]) -> N
     print(f"Sent email: {subject}")
 
 
-def send_failure_email(report_name: str, subject_date: str, details: str, attachments: list[Path]) -> None:
+def send_failure_email(report_name: str, subject_date: str, details: str, queue_file: Path) -> None:
     try:
         text = f"The {report_name} report failed.\n\n{details}"
+        if queue_file.exists():
+            # Shows which URL the run was processing when it failed
+            text += f"\n\nURL queue at the time of failure:\n\n{queue_file.read_text(encoding='utf-8')}"
         send_email(
             subject=f"Serendipity {report_name} report FAILED for {subject_date}",
             text=text,
             html=f"<pre>{escape(text)}</pre>",
-            attachments=attachments,
         )
-    except Exception:
+    except (BotoCoreError, ClientError, OSError, ValueError):
         print("Failed to send failure email", file=sys.stderr)
         traceback.print_exc()
 
@@ -154,7 +148,6 @@ def main() -> int:
     results_dir.mkdir(parents=True, exist_ok=True)
     results_file = results_dir / f"{report_name} {today.isoformat()}.md"
     queue_file = output_dir / "url-queue.md"
-    events_file = output_dir / "events-found.md"
 
     # The agent modules read these at import/call time
     os.environ["OUTPUT_DIRECTORY"] = str(output_dir)
@@ -167,9 +160,8 @@ def main() -> int:
         lambda: send_failure_email(
             report_name,
             subject_date,
-            f"The run exceeded MAX_RUN_MINUTES={max_minutes} and was stopped. "
-            "The attached queue file shows which URL it was processing.",
-            [queue_file, events_file],
+            f"The run exceeded MAX_RUN_MINUTES={max_minutes} and was stopped.",
+            queue_file,
         ),
     )
     try:
@@ -188,14 +180,13 @@ def main() -> int:
             subject=f"Serendipity {report_name} report for {subject_date}",
             text=report,
             html=markdown_to_html(report),
-            attachments=[results_file, queue_file],
         )
         return 0
     except BaseException as e:
         watchdog.cancel()
         details = traceback.format_exc()
         print(details, file=sys.stderr)
-        send_failure_email(report_name, subject_date, details, [queue_file, events_file])
+        send_failure_email(report_name, subject_date, details, queue_file)
         if isinstance(e, KeyboardInterrupt):
             raise
         return 1

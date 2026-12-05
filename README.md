@@ -8,6 +8,7 @@ AI agent that finds events, classes, workshops that you might find interesting b
 - Performs web searches using Brave API for local events
 - Filters results based on your interests and related activities
 - Handles pagination and date filtering (configurable date range)
+- Reads events from embedded Trumba calendars through Trumba's public JSON feed, since those calendars load their events with JavaScript
 - Generates curated markdown reports with event details
 - Modular architecture prevents context overflow issues
 
@@ -162,7 +163,7 @@ python serendipity_agent.py my-custom-parameters.md results/my-results.md
 The `infra/` directory has a CDK app that runs each report on its own schedule as an ECS Fargate task and emails the results through Amazon SES.
 
 - EventBridge Scheduler starts one Fargate task per report. Cron can't express "every N weeks", so the schedule fires weekly and the container exits early on off weeks.
-- The container (`Dockerfile`, entrypoint `cloud/run_report.py`) downloads the report's parameters file from S3, runs the agent with a local headless Chromium, and emails the report as HTML with the markdown report and URL queue attached. If the run fails or exceeds 90 minutes, it sends a failure email instead.
+- The container (`Dockerfile`, entrypoint `cloud/run_report.py`) downloads the report's parameters file from S3, runs the agent with Chromium in headed mode on a virtual display (some sites block headless Chromium), and emails the report as HTML with no attachments. If the run fails or exceeds 90 minutes, it sends a failure email instead, which includes the URL queue so you can see which URL it was processing.
 - The Brave API key is stored in Secrets Manager and injected into the container as `BRAVE_API_KEY`.
 - Tasks run in the default VPC's public subnets with a public IP and a security group with no inbound rules, which avoids the cost of a NAT gateway.
 - Each report's task role can read only that report's parameters file, invoke the Claude Haiku 4.5 model, and send email from the configured SES identity.
@@ -218,10 +219,12 @@ npm run lint && npm run build && npm test
 - `serendipity_agent.py` - Main entry point
 - `src/orchestrator_agent.py` - Main orchestrator implementation
 - `src/sub_agent_tools.py` - Sub-agent tool wrappers
+- `src/trumba.py` - Expands embedded Trumba calendars into event listings
 - `agent_scripts/serendipity-main.script.md` - Main orchestrator script
 - `agent_scripts/local-search.script.md` - Local search sub-agent script
 - `agent_scripts/url-processor.script.md` - URL processor sub-agent script
 - `cloud/run_report.py` - Container entrypoint for scheduled runs in AWS
+- `cloud/entrypoint.sh` - Starts a virtual display so Chromium can run headed in the container
 - `Dockerfile` - Container image for scheduled runs in AWS
 - `infra/` - CDK app that deploys the scheduled runs
 

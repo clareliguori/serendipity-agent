@@ -20,8 +20,9 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
 WORKDIR /app
 COPY requirements-lock.txt ./requirements-lock.txt
 COPY cloud/requirements.txt ./cloud/requirements.txt
-# libatomic1 is needed by the Node runtime bundled with Playwright
-RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+# libatomic1 is needed by the Node runtime bundled with Playwright. Xvfb provides a virtual
+# display so Chromium can run headed (see cloud/entrypoint.sh).
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 xvfb \
     && pip install -r requirements-lock.txt -r cloud/requirements.txt \
     && playwright install --with-deps chromium \
     # readabilipy otherwise runs npm install at first use, which fails as a non-root user
@@ -40,8 +41,9 @@ USER serendipity
 # Chromium's sandbox needs privileges Fargate doesn't grant, so the container is the isolation
 # boundary. Fargate's /dev/shm is small, so Chromium uses /tmp instead.
 ENV PLAYWRIGHT_CHROMIUM_ARGS="--no-sandbox --disable-dev-shm-usage" \
-    STRANDS_BROWSER_HEADLESS=true \
+    STRANDS_BROWSER_HEADLESS=false \
     BYPASS_TOOL_CONSENT=true \
     SERENDIPITY_AWS_PROFILE=""
 
-ENTRYPOINT ["python", "-m", "cloud.run_report"]
+ENTRYPOINT ["/app/cloud/entrypoint.sh"]
+CMD ["python", "-m", "cloud.run_report"]

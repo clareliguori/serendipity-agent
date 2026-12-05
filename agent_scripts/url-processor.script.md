@@ -63,6 +63,7 @@ Determine if the fetched content is sufficient or if browser_fetch is needed.
   - Content is mostly empty (< 500 chars)
   - "Please enable JavaScript" messages
   - Only loading placeholders, no actual events
+- You MUST also use browser_fetch (step 4b) if fetch returned a bot blocker, CAPTCHA, "Access Denied", "verify you are human", or a 403 status, because these sites often allow a real browser. Only record the URL as `blocked` if browser_fetch is also blocked
 
 ### 4b. Use Browser Fetch (Only if needed)
 

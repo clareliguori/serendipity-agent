@@ -5,6 +5,8 @@ Simple fetch tool wrapping strands_tools.http_request.
 from strands import tool
 import strands_tools.http_request as _http_request_module
 from strands_tools.http_request import http_request
+from strands_tools.http_request import extract_content_from_html as http_request_markdown
+from .trumba import append_calendars
 from typing import Dict, Any
 import markdownify
 import readabilipy.simple_json
@@ -79,7 +81,8 @@ def fetch(url: str, convert_to_markdown: bool = True) -> Dict[str, Any]:
             "headers": {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
             },
-            "convert_to_markdown": convert_to_markdown
+            # Get raw HTML so embedded calendars can be detected, then convert below
+            "convert_to_markdown": False
         }
     }
     
@@ -97,12 +100,12 @@ def fetch(url: str, convert_to_markdown: bool = True) -> Dict[str, Any]:
                 body = text[6:]  # Remove "Body: " prefix
                 break
         
-        # If markdown conversion was requested but http_request didn't do it, do it now
-        if convert_to_markdown and not tool_use["input"].get("convert_to_markdown"):
-            try:
-                body = extract_content_from_html(body)
-            except:
-                pass
+        if convert_to_markdown:
+            raw_html = body
+            # Same conversion http_request does with convert_to_markdown=True
+            if "<html" in body[:100].lower() or "<!doctype html" in body[:100].lower() or "<body" in body.lower():
+                body = http_request_markdown(body)
+            body = append_calendars(raw_html, body)
         
         return {
             "status": "success",

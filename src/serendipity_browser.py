@@ -13,6 +13,8 @@ import readabilipy.simple_json
 from playwright.async_api import async_playwright
 from strands import tool
 
+from .trumba import append_calendars
+
 logger = logging.getLogger(__name__)
 
 
@@ -110,7 +112,7 @@ class SerendipityBrowser:
             if raw:
                 content = html
             else:
-                content = extract_content_from_html(html)
+                content = append_calendars(html, extract_content_from_html(html))
             
             return {
                 "status": "success",
