@@ -170,6 +170,8 @@ The `infra/` directory has a CDK app that runs each report on its own schedule a
 
 Each report ends with a "URL Problems" section listing URLs that failed to load, were blocked by a bot check, didn't look like an events page, or had no extractable event details, so you know which websites in your parameters file need updating.
 
+In scheduled runs, `cloud/website_coverage.py` also compares the parameters file's Websites list with the URL queue after the agent finishes, and adds any configured website with no completed entry to that section as `not_processed`. The agent manages the queue file itself and sometimes drops URLs or their results from it, so it can't report those on its own.
+
 ### Deploy
 
 Account details (account ID, bucket, email address) live in `infra/config.json`, which is gitignored. Start from the example:
@@ -214,6 +216,13 @@ cd infra
 npm run lint && npm run build && npm test
 ```
 
+Test the container entrypoint helpers:
+
+```bash
+pip install pytest
+python -m pytest tests
+```
+
 ## File Structure
 
 - `serendipity_agent.py` - Main entry point
@@ -224,6 +233,7 @@ npm run lint && npm run build && npm test
 - `agent_scripts/local-search.script.md` - Local search sub-agent script
 - `agent_scripts/url-processor.script.md` - URL processor sub-agent script
 - `cloud/run_report.py` - Container entrypoint for scheduled runs in AWS
+- `cloud/website_coverage.py` - Finds configured websites with no result in the URL queue
 - `cloud/entrypoint.sh` - Starts a virtual display so Chromium can run headed in the container
 - `Dockerfile` - Container image for scheduled runs in AWS
 - `infra/` - CDK app that deploys the scheduled runs
