@@ -32,8 +32,6 @@ import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 from markdown_it import MarkdownIt
 
-from cloud.website_coverage import add_missing_to_report, missing_websites
-
 WORK_DIR = Path(os.getenv("WORK_DIRECTORY", "/tmp/serendipity"))
 
 
@@ -178,13 +176,6 @@ def main() -> int:
             raise RuntimeError(f"Agent finished without writing the results file {results_file.name}")
 
         report = results_file.read_text(encoding="utf-8")
-        missing = missing_websites(
-            parameters_file.read_text(encoding="utf-8"),
-            queue_file.read_text(encoding="utf-8") if queue_file.exists() else None,
-        )
-        if missing:
-            print(f"Configured websites with no result in the URL queue: {missing}")
-        report = add_missing_to_report(report, missing)
         send_email(
             subject=f"Serendipity {report_name} report for {subject_date}",
             text=report,

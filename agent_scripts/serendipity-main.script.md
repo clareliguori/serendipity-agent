@@ -7,8 +7,8 @@ The serendipity agent finds events, classes, and workshops that match user inter
 ## Parameters
 
 - **parameters_file** (required): Path to file containing websites, interests, and local_area
-- **output_directory** (required): Directory path where result files will be saved
-- **results_file** (optional): Custom filename for results (defaults to serendipity-results-yyyy-mm-dd.md)
+- **events_file** (required): Path to the file where the URL processor saves discovered events
+- **results_file** (required): Path to write the final report to
 
 ## Steps
 
@@ -21,51 +21,36 @@ Read parameters and initialize the process.
 - You MUST read the parameters_file to extract websites, interests, local_area, and max_urls_from_local_search (default to 5 if not specified)
 - You MUST preserve the FULL text of the interests section exactly as written, including any exclusion rules (e.g., "DO NOT include events related to:") and any "Also looking for:" additions. Do NOT summarize, paraphrase, or shorten the interests — pass the complete original text to sub-agents
 - You MUST preserve the FULL text of the local_area section exactly as written, including any exclusion rules (e.g., "You MUST NOT include events in Seattle"). Do NOT summarize or shorten — pass the complete original text to sub-agents
-- You MUST ensure the output_directory exists or create it
 - You MUST get current time and calculate start_date as current date and end_date as 4 months from now
-- You MUST create queue_file and events_file paths in output_directory
 
-### 2. Initialize Queue File
+### 2. Queue the Provided Websites
 
-Create the URL processing queue with provided websites.
+Add each website from the parameters file to the URL queue.
 
 **Constraints:**
 
-- You MUST create "url-queue.md" in output_directory
-- You MUST initialize with sections: "Pending URLs", "Processing URLs", "Completed URLs"
-- You MUST read and process each website URL entry from the parameters file, including any parenthetical annotations
-- For each URL, if the annotation mentions date parameters (e.g., "update the start_date", "update the date-related URL query parameters", "note the dateRange parameter"), you MUST modify the URL's date-related query parameters to use your computed start_date and end_date BEFORE adding it to the queue
+- You MUST call queue_website once for EVERY website URL entry in the parameters file, because a website that is never queued is never searched for events
+- For each URL, if the annotation mentions date parameters (e.g., "update the start_date", "update the date-related URL query parameters", "note the dateRange parameter"), you MUST modify the URL's date-related query parameters to use your computed start_date and end_date BEFORE queueing it
 - You MUST preserve all non-date query parameters in the URL unchanged
-- You MUST preserve all annotation text (pagination notes, browser_required, rejection rules, etc.) when adding the URL to the queue
-- You MUST add processed URLs to "Pending URLs" section
-- You MUST use format: `- [ ] URL_HERE (source: provided_website)` followed by any relevant annotations like `(browser required)` or pagination notes
+- You MUST pass the website's full annotation text (pagination notes, browser_required, rejection rules, etc.) as the notes argument
+- You MUST NOT create or edit a queue file yourself, because the queue is managed in code
 
 ### 3. Execute Local Search Sub-Agent
 
-Run the local search agent to populate the queue with search results.
+Run the local search agent to add search result URLs to the queue.
 
 **Constraints:**
 
 - If max_urls_from_local_search is 0, you MUST skip this step entirely
-- Otherwise, you MUST use run_local_search_agent tool with interests, local_area, queue_file, start_date, end_date, and max_urls_from_local_search
-- You MUST capture only the count result, not full output
+- Otherwise, you MUST use run_local_search_agent tool with interests, local_area, start_date, end_date, and max_urls_from_local_search
 - You SHOULD retry once if the sub-agent fails
 
-### 4. Execute URL Processing Sub-Agent
-
-Process each pending URL one at a time sequentially, continuing until no pending URLs remain.
+### 4. Process the Queued URLs
 
 **Constraints:**
 
-- You MUST sleep for 15 seconds before processing the first URL
-- You MUST read the queue_file to get the current list of pending URLs
-- You MUST call run_url_processor_agent for ONE URL at a time, never in parallel
-- You MUST wait for each URL processor to complete before starting the next one
-- You MUST sleep for 15 seconds between each URL processing call
-- You MUST pass the specific URL along with queue_file, events_file, interests, start_date, end_date
-- You MUST re-read the queue_file after each URL is processed to check for newly added URLs
-- You MUST continue this cycle until you confirm the queue_file has NO pending URLs remaining
-- You MUST capture only summary counts, not full event details
+- You MUST call process_pending_urls exactly once with interests, local_area, start_date, and end_date. It processes every queued URL, one at a time, including URLs discovered along the way
+- You MUST NOT call it again or process URLs any other way
 
 ### 5. Compile Final Results
 
@@ -74,14 +59,10 @@ Read extracted events and create the final formatted report.
 **Constraints:**
 
 - You MUST read the events_file to get all discovered events
-- You MUST create ONLY the results file using the provided results_file parameter if specified, otherwise use "serendipity-results-yyyy-mm-dd.md" format with current date
+- You MUST create ONLY the results file at the results_file path
 - You MUST organize events chronologically by date
 - You MUST include summary statistics by interest category
-- You MUST read the queue_file and include a "URL Problems" section at the end of the report listing every URL in "Completed URLs" marked with `problem:`, so the user can fix their parameters file when a website changes its URL or blocks the agent
-- In the "URL Problems" section, you MUST list URLs with `source: provided_website` first under "Websites from parameters", then URLs with `source: discovered` under "Pages linked from those websites" (including the page they came from), then URLs with `source: brave_search` under "Search results"
-- For each problem URL, you MUST include the URL, the problem type, and the description from the queue_file
-- You MUST also list any URL still in "Pending URLs" or "Processing URLs" as a problem of type `not_processed`
-- If no URLs have problems, you MUST still include the section with the text "All URLs were processed successfully."
+- You MUST NOT include a URL Problems section, because it is added to the report automatically after you finish
 - You MUST NOT create any additional files beyond the single results file
 
 **Expected Report Format:**
@@ -115,15 +96,4 @@ Location: Culinary School
 Description: Hands-on pasta making class...
 Source: https://culinaryarts.edu/classes
 
-## URL Problems
-
-### Websites from parameters
-- https://seattlephoto.com/calendar - blocked: CAPTCHA page instead of the calendar
-- https://communitycenter.org/events - not_events_page: redirected to the home page
-
-### Pages linked from those websites
-- https://culinaryarts.edu/classes?page=2 (from https://culinaryarts.edu/classes) - fetch_failed: HTTP 404
-
-### Search results
-- https://events.example.com/seattle-hiking - fetch_failed: timeout
 ```

@@ -2,6 +2,8 @@
 Simple fetch tool wrapping strands_tools.http_request.
 """
 
+import logging
+import subprocess
 from strands import tool
 import strands_tools.http_request as _http_request_module
 from strands_tools.http_request import http_request
@@ -10,6 +12,10 @@ from .trumba import append_calendars
 from typing import Dict, Any
 import markdownify
 import readabilipy.simple_json
+
+from . import readability_timeout  # noqa: F401  (limits readabilipy's Node subprocess)
+
+logger = logging.getLogger(__name__)
 
 # http_request calls requests without a timeout, so a server that accepts the
 # connection but never responds hangs the whole agent run. Give every session
@@ -36,10 +42,15 @@ _http_request_module.create_session = _create_session_with_timeout
 def extract_content_from_html(html: str) -> str:
     """Extract and convert HTML content to Markdown format."""
     # Try readability first for article-style content
-    ret = readabilipy.simple_json.simple_json_from_html_string(
-        html, use_readability=True
-    )
-    
+    try:
+        ret = readabilipy.simple_json.simple_json_from_html_string(
+            html, use_readability=True
+        )
+    except (subprocess.SubprocessError, OSError) as e:
+        # Includes the time limit set in readability_timeout; fall back to plain conversion
+        logger.warning("Readability failed, converting the full page instead: %s", e)
+        ret = {"content": None}
+
     # If readability extracted content, use it
     if ret["content"]:
         content = markdownify.markdownify(

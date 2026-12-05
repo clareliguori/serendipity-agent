@@ -5,26 +5,38 @@ Custom browser tool for serendipity agent with modified wait strategy.
 import asyncio
 import logging
 import os
+import subprocess
 from typing import Any, Dict
 
 import nest_asyncio
 import markdownify
 import readabilipy.simple_json
-from playwright.async_api import async_playwright
+
+from . import readability_timeout  # noqa: F401  (limits readabilipy's Node subprocess)
+from playwright.async_api import Playwright, async_playwright
 from strands import tool
 
 from .trumba import append_calendars
 
 logger = logging.getLogger(__name__)
 
+# Limit for launching the browser, loading the page, and reading its content, not
+# counting wait_seconds
+BROWSER_TIMEOUT_SECONDS = 90
+
 
 def extract_content_from_html(html: str) -> str:
     """Extract and convert HTML content to Markdown format."""
     # Try readability first for article-style content
-    ret = readabilipy.simple_json.simple_json_from_html_string(
-        html, use_readability=True
-    )
-    
+    try:
+        ret = readabilipy.simple_json.simple_json_from_html_string(
+            html, use_readability=True
+        )
+    except (subprocess.SubprocessError, OSError) as e:
+        # Includes the time limit set in readability_timeout; fall back to plain conversion
+        logger.warning("Readability failed, converting the full page instead: %s", e)
+        ret = {"content": None}
+
     # If readability extracted content, use it
     if ret["content"]:
         content = markdownify.markdownify(
@@ -49,7 +61,7 @@ class SerendipityBrowser:
     """Custom browser tool with domcontentloaded wait strategy."""
     
     def __init__(self):
-        self._playwright = None
+        self._playwright: Playwright | None = None
         self._loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self._loop)
         nest_asyncio.apply()
@@ -79,7 +91,9 @@ class SerendipityBrowser:
     async def _fetch(self, url: str, raw: bool, wait_seconds: int) -> Dict[str, Any]:
         """Fetch URL with browser."""
         browser = None
-        try:
+
+        async def load_page() -> str:
+            nonlocal browser
             # Start playwright if needed
             if not self._playwright:
                 self._playwright = await async_playwright().start()
@@ -104,10 +118,18 @@ class SerendipityBrowser:
             
             # Get HTML
             html = await page.content()
-            
+
             # Close browser
             await browser.close()
-            
+            browser = None
+            return html
+
+        try:
+            # A page or browser can hang outside goto's own timeout, which would stall the whole run
+            html = await asyncio.wait_for(
+                load_page(), timeout=BROWSER_TIMEOUT_SECONDS + wait_seconds
+            )
+
             # Convert to markdown unless raw requested
             if raw:
                 content = html
@@ -120,11 +142,13 @@ class SerendipityBrowser:
             }
             
         except Exception as e:
+            if isinstance(e, asyncio.TimeoutError):
+                e = TimeoutError(f"the page took longer than {BROWSER_TIMEOUT_SECONDS + wait_seconds} seconds to load")
             logger.error(f"Browser fetch failed: {e}")
             if browser:
                 try:
-                    await browser.close()
-                except:
+                    await asyncio.wait_for(browser.close(), timeout=15)
+                except Exception:
                     pass
             return {
                 "status": "error",

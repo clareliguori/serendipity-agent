@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 
+import os
+from datetime import date
+from pathlib import Path
+
+import boto3
+from dotenv import load_dotenv
+from mcp import StdioServerParameters, stdio_client
 from strands.agent import Agent
 from strands.models.bedrock import BedrockModel
+from strands.tools.mcp import MCPClient
 from strands.types.content import SystemContentBlock
 from strands_tools import current_time, sleep
-from strands.tools.mcp import MCPClient
-from mcp import stdio_client, StdioServerParameters
-from .sub_agent_tools import run_local_search_agent, run_url_processor_agent
-import os
-from dotenv import load_dotenv
-import boto3
+
+from . import url_queue
+from .sub_agent_tools import process_pending_urls, queue_website, run_local_search_agent
 
 
 def main(parameters_file_arg=None, results_file_arg=None):
@@ -52,14 +57,16 @@ def main(parameters_file_arg=None, results_file_arg=None):
         )
     )
 
-    # Clean up previous run files
-    queue_file = os.path.join(output_directory, "url-queue.md")
-    events_file = os.path.join(output_directory, "events-found.md")
-
-    if os.path.exists(queue_file):
-        os.remove(queue_file)
-    if os.path.exists(events_file):
-        os.remove(events_file)
+    # Absolute paths, because the filesystem MCP server only accepts paths inside its allowed directories
+    results_file = os.path.abspath(results_file_arg or os.path.join(
+        output_directory, f"serendipity-results-{date.today().isoformat()}.md"
+    ))
+    os.makedirs(os.path.dirname(results_file), exist_ok=True)
+    events_file = os.path.join(abs_output_dir, "events-found.md")
+    # Replaces any queue and events files left by a previous run
+    queue = url_queue.start_run(
+        Path(abs_output_dir, "url-queue.md"), Path(events_file), max_search_results=5
+    )
 
     script_path = os.path.join(
         os.path.dirname(__file__), "..", "agent_scripts", "serendipity-main.script.md"
@@ -78,8 +85,9 @@ def main(parameters_file_arg=None, results_file_arg=None):
         tools = filesystem_mcp.list_tools_sync() + [
             current_time,
             sleep,
+            queue_website,
             run_local_search_agent,
-            run_url_processor_agent,
+            process_pending_urls,
         ]
 
         agent = Agent(
@@ -96,8 +104,8 @@ def main(parameters_file_arg=None, results_file_arg=None):
 
 Parameters:
 - **parameters_file**: {parameters_file}
-- **output_directory**: {output_directory}
-- **results_file**: {results_file_arg or "serendipity-results-yyyy-mm-dd.md (auto-generated)"}
+- **events_file**: {events_file}
+- **results_file**: {results_file}
 
 Please coordinate the sub-agents to find and compile interesting events."""
 
@@ -107,6 +115,15 @@ Please coordinate the sub-agents to find and compile interesting events."""
         except KeyboardInterrupt:
             print("\nOperation cancelled by user")
             return
+
+    # The URL Problems section comes from the queue, not the agent, so no URL can go missing from it
+    with open(parameters_file, "r", encoding="utf-8") as f:
+        problems = queue.problems_markdown(f.read())
+    report = Path(results_file).read_text(encoding="utf-8") if os.path.exists(results_file) else ""
+    if not report.strip():
+        raise RuntimeError(f"The agent did not write the results file {results_file}")
+    Path(results_file).write_text(f"{report.rstrip()}\n\n{problems}", encoding="utf-8")
+    return results_file
 
 
 if __name__ == "__main__":

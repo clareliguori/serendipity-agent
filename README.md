@@ -17,13 +17,13 @@ AI agent that finds events, classes, workshops that you might find interesting b
 The serendipity agent uses a modular sub-agent architecture to prevent context overflow:
 
 - **Main Orchestrator** (`serendipity_agent.py`) - Coordinates the overall process
-- **Local Search Sub-Agent** - Handles Brave API searches and populates URL queue
-- **URL Processor Sub-Agent** - Processes a URL from the queue and extracts events to file
+- **Local Search Sub-Agent** - Handles Brave API searches and adds search results to the URL queue
+- **URL Processor Sub-Agent** - Processes one URL from the queue and records its events and outcome
 
-Sub-agents save state in markdown files to minimize context length.
+The URL queue and the discovered events are managed in code (`src/url_queue.py`). Agents change them only through tools that each touch one URL, so no agent can drop or overwrite another URL's entry. Code also writes two markdown files to the output directory after every change, for inspecting a run:
 
-- **Queue file**: a list of URLs to scan for upcoming events
-- **Events file**: a list of discovered events
+- **Queue file** (`url-queue.md`): every URL to scan, with its source and outcome
+- **Events file** (`events-found.md`): the events discovered so far
 
 ### Main orchestrator
 
@@ -31,35 +31,36 @@ This agent manages the overall workflow while delegating intensive operations to
 
 The main orchestrator will generally follow these steps:
 
-1. Initialize the agent: Extract websites, interests, and local area from the parameters file.
-   Determine date range.
-   Create state files.
-2. Run the local search sub-agent to populate the queue with search results.
-3. For each URL in the queue, run the URL processor sub-agent to populate discovered events in the events file.
-4. Generate a final markdown report describing the discovered events.
+1. Extract websites, interests, and local area from the parameters file. Determine the date range.
+2. Add each configured website to the queue, updating date query parameters where its notes ask for it.
+3. Run the local search sub-agent to add search results to the queue.
+4. Call a tool that runs the URL processor sub-agent on each queued URL, one at a time, until the queue is empty. This loop runs in code.
+5. Generate a final markdown report describing the discovered events.
+
+After the orchestrator finishes, code appends a "URL Problems" section to the report, built from the queue. It lists every URL that failed, was blocked, wasn't an events page, had no extractable event details, or ended without a recorded result, and any configured website that was never added to the queue.
 
 ### Local search sub-agent
 
-This agent performs targeted web searches for local events and adds relevant URLs to the queue file.
+This agent performs targeted web searches for local events and adds relevant URLs to the queue.
 It focuses on finding specific upcoming events with dates rather than general venues.
 
 The local search agent will generally follow these steps:
 
 1. Generate targeted search queries for each interest described in the parameters.
 2. Perform web searches using Brave and collect relevant URLs.
-3. Append collected URLs to the queue file, avoiding adding duplicates already found in the file.
+3. Add the most relevant URLs to the queue. The queue rejects duplicates and enforces the search result limit.
 
 ### URL processor sub-agent
 
-This agent processes a given URL, extracts event content, and writes discovered events to an events file.
+This agent processes a given URL and extracts event content.
 
-the URL processor agent will generally follow these steps:
+The URL processor agent will generally follow these steps:
 
-1. Move the URL from "Pending" to "Processing" in the queue file.
-2. Fetch the contents of the URL. Extract any event details and dates from the content.
-3. Determine if the found events match provided interests and date range.
-4. Add relevant events to the events file.
-5. Move the URL from "Processing" to "Completed" in the queue file, describing any errors experienced.
+1. Fetch the contents of the URL, using a browser if the URL or another page on its site needed one.
+2. Extract event details and dates from the content.
+3. Determine if the found events match provided interests, date range, and local area.
+4. Record relevant events, and queue any pagination or event detail links it found.
+5. Record the URL's outcome: completed, or the problem it hit. If it records no outcome, code records one for it.
 
 ## Setup
 
@@ -168,9 +169,7 @@ The `infra/` directory has a CDK app that runs each report on its own schedule a
 - Tasks run in the default VPC's public subnets with a public IP and a security group with no inbound rules, which avoids the cost of a NAT gateway.
 - Each report's task role can read only that report's parameters file, invoke the Claude Haiku 4.5 model, and send email from the configured SES identity.
 
-Each report ends with a "URL Problems" section listing URLs that failed to load, were blocked by a bot check, didn't look like an events page, or had no extractable event details, so you know which websites in your parameters file need updating.
-
-In scheduled runs, `cloud/website_coverage.py` also compares the parameters file's Websites list with the URL queue after the agent finishes, and adds any configured website with no completed entry to that section as `not_processed`. The agent manages the queue file itself and sometimes drops URLs or their results from it, so it can't report those on its own.
+Each report ends with the "URL Problems" section described in [Architecture](#architecture), so you know which websites in your parameters file need updating.
 
 ### Deploy
 
@@ -216,7 +215,7 @@ cd infra
 npm run lint && npm run build && npm test
 ```
 
-Test the container entrypoint helpers:
+Run the Python unit tests:
 
 ```bash
 pip install pytest
@@ -228,12 +227,12 @@ python -m pytest tests
 - `serendipity_agent.py` - Main entry point
 - `src/orchestrator_agent.py` - Main orchestrator implementation
 - `src/sub_agent_tools.py` - Sub-agent tool wrappers
+- `src/url_queue.py` - URL queue and event store shared by the agents
 - `src/trumba.py` - Expands embedded Trumba calendars into event listings
 - `agent_scripts/serendipity-main.script.md` - Main orchestrator script
 - `agent_scripts/local-search.script.md` - Local search sub-agent script
 - `agent_scripts/url-processor.script.md` - URL processor sub-agent script
 - `cloud/run_report.py` - Container entrypoint for scheduled runs in AWS
-- `cloud/website_coverage.py` - Finds configured websites with no result in the URL queue
 - `cloud/entrypoint.sh` - Starts a virtual display so Chromium can run headed in the container
 - `Dockerfile` - Container image for scheduled runs in AWS
 - `infra/` - CDK app that deploys the scheduled runs

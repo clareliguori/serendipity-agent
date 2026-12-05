@@ -10,24 +10,13 @@ As part of this agent, you perform targeted web searches for local events and ad
 
 - **interests** (required): List of interests to search for
 - **local_area** (required): Geographic area for location-based searches
-- **queue_file** (required): Path to the URL queue file to update
 - **start_date** (required): Start date for event filtering
 - **end_date** (required): End date for event filtering
 - **max_urls_from_local_search** (required): Maximum total number of most relevant URLs to add from local search
 
 ## Steps
 
-### 1. Read Current Queue State
-
-Load the existing URL queue to avoid duplicates.
-
-**Constraints:**
-
-- You MUST read the queue_file to get existing URLs
-- You MUST track all URLs in Pending, Processing, and Completed sections
-- You MUST create the queue file if it doesn't exist
-
-### 2. Generate Search Queries
+### 1. Generate Search Queries
 
 Create targeted search queries for each interest.
 
@@ -38,28 +27,23 @@ Create targeted search queries for each interest.
 - You MUST use terms like "events", "classes", "workshops", "upcoming", "schedule"
 - You SHOULD prioritize official event websites and established platforms
 
-### 3. Execute Brave Searches
+### 2. Execute Brave Searches
 
 Perform web searches and collect relevant URLs.
 
 **Constraints:**
 
 - You MUST use Brave search tools for comprehensive results
-- You MUST check each result URL against existing queue entries
-- You MUST only add new URLs not already in any queue section
+- You MUST NOT add URLs that are already in the queue (listed in your prompt)
 - You MUST prioritize direct event sources (venues, companies, organizations) over aggregator sites because aggregators often have incomplete information and require additional navigation
 - You MUST deprioritize or exclude aggregator sites like ClassBento, Bandsintown, Eventbrite, Meetup, Facebook Events since these sites typically require multiple clicks to reach actual event details
 - You SHOULD prefer official venue websites, company event pages, and organization calendars since these have complete event information directly accessible
 - You MUST select the most relevant URLs up to the max_urls_from_local_search total limit across all interests
-- You MUST add URLs with format: `- [ ] URL_HERE (source: brave_search, query: "SEARCH_QUERY")`
 
-### 4. Update Queue File
-
-Write new URLs to the queue file.
+### 3. Queue the Selected URLs
 
 **Constraints:**
 
-- You MUST append new URLs to the "Pending URLs" section only
-- You MUST preserve all existing queue content and structure
-- You MUST edit the queue file using filesystem tools
+- You MUST call queue_search_result once for each selected URL, with the search query that found it
+- If queue_search_result says the limit was reached, you MUST stop adding URLs
 - You MUST return a simple count of URLs added, not the full list
